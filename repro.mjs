@@ -26,8 +26,9 @@ const boundary = createTar([
   { name: 'package/a.bin', data: new Uint8Array(19 * 512).fill(0x41) },
 ])
 
-// A one-byte-larger file spills into a second record, so nanotar pads with a
-// full record of zeros: a valid marker. Shown for contrast.
+// A one-byte-larger file spills into a second record, so nanotar zero-fills
+// the remainder of that record (19 trailing zero blocks here): a valid marker.
+// Shown for contrast.
 const normal = createTar([
   { name: 'package/a.bin', data: new Uint8Array(19 * 512 + 1).fill(0x41) },
 ])

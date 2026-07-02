@@ -6,7 +6,9 @@
   "description": "Minimal repro for a nanotar createTar bug: no tar end-of-archive marker when the packed size is a multiple of 10240",
   "scripts": {
     "repro": "node repro.mjs",
-    "repro:pnpm": "node repro-pnpm.mjs"
+    "repro:pnpm": "node repro-pnpm.mjs",
+    "fix:apply": "node apply-fix.mjs",
+    "fix:verify": "node apply-fix.mjs && node repro.mjs && node repro-pnpm.mjs"
   },
   "dependencies": {
     "nanotar": "0.3.0"

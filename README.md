@@ -28,7 +28,7 @@ the terminator).
 
 ```sh
 npm install
-node repro.mjs        # deterministic, no network — proves the bug in nanotar itself
+node repro.mjs        # deterministic, no network: proves the bug in nanotar itself
 node repro-pnpm.mjs   # end-to-end: a real `pnpm add` fails on the bytes `tar` accepts
 ```
 
@@ -89,6 +89,27 @@ Guarantee at least two trailing zero blocks regardless of `tarDataSize`, e.g.
 always reserve a full extra record when the data is an exact multiple of 10240
 (or unconditionally append the 1024-byte marker and let the record rounding
 absorb it).
+
+## Verifying the fix (unjs/nanotar#72)
+
+The proposed fix is [unjs/nanotar#72](https://github.com/unjs/nanotar/pull/72),
+included here as [`nanotar-pr-72.patch`](./nanotar-pr-72.patch). The patch
+targets `src/create.ts`, but the published package ships only the built `dist/`
+bundles, so `apply-fix.mjs` applies the built-output equivalent of the same
+one-line change to the installed copy in `node_modules`:
+
+```sh
+npm run fix:verify   # = apply-fix.mjs + both repros; everything should pass
+```
+
+Or step by step:
+
+```sh
+node apply-fix.mjs
+node repro.mjs        # PASS: end-of-archive marker present (bug is fixed).
+node repro-pnpm.mjs   # pnpm add succeeds
+npm ci                # restore the unpatched (buggy) nanotar
+```
 
 ## Real-world impact
 
