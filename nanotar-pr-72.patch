@@ -1,0 +1,85 @@
+From fee133887c8fb092b010518925eaa9f4ad1b17c9 Mon Sep 17 00:00:00 2001
+From: fengmk2 <fengmk2@gmail.com>
+Date: Thu, 2 Jul 2026 02:40:11 +0800
+Subject: [PATCH] fix: always emit the tar end-of-archive marker
+
+createTar sized the output buffer by rounding the packed data up to a full
+10240-byte record, relying on the zero-filled slack to form the mandatory
+end-of-archive marker (two 512-byte zero blocks). When the packed size was
+already an exact multiple of 10240 no slack was added, so the archive had no
+marker at all (and only a single zero block when it was 512 bytes short of a
+record).
+
+Lenient readers (GNU/BSD tar, gzip -t) tolerate this, but strict ones reject
+it, e.g. pnpm fails with ERR_PNPM_TARBALL_EXTRACT "Invalid checksum for TAR
+header ... Expected 0, got NaN".
+
+Reserve at least two zero blocks before rounding to a record, so the marker is
+always present. A no-op for archives that already had it.
+
+Closes #71
+---
+ src/create.ts       | 12 ++++++++----
+ test/create.test.ts | 20 +++++++++++++++++++-
+ 2 files changed, 27 insertions(+), 5 deletions(-)
+
+diff --git a/src/create.ts b/src/create.ts
+index a9476fb..023359b 100644
+--- a/src/create.ts
++++ b/src/create.ts
+@@ -42,10 +42,14 @@ export function createTar(
+       tarDataSize += 512;
+     }
+   }
+-  let bufSize = 10_240 * Math.trunc(tarDataSize / 10_240);
+-  if (tarDataSize % 10_240) {
+-    bufSize += 10_240;
+-  }
++  // Reserve at least two 512-byte zero blocks after the data for the mandatory
++  // end-of-archive marker, then round up to a full 10_240-byte record. The
++  // ArrayBuffer is zero-initialized, so the trailing slack forms the marker.
++  // The `+ 1024` matters when `tarDataSize` is already a multiple of 10_240
++  // (no slack would be added otherwise, leaving the archive with no marker) or
++  // exactly 512 short of a record (only a single zero block, which strict
++  // readers such as pnpm reject).
++  const bufSize = 10_240 * Math.ceil((tarDataSize + 1024) / 10_240);
+   const buffer = new ArrayBuffer(bufSize);
+ 
+   let offset = 0;
+diff --git a/test/create.test.ts b/test/create.test.ts
+index d8b21d8..7ddab99 100644
+--- a/test/create.test.ts
++++ b/test/create.test.ts
+@@ -1,6 +1,6 @@
+ import { execSync } from "node:child_process";
+ import { describe, expect, it } from "vitest";
+-import { createTarGzip, type TarFileItem } from "../src/index.ts";
++import { createTar, createTarGzip, parseTar, type TarFileItem } from "../src/index.ts";
+ 
+ const mtime = 1_700_000_000_000;
+ 
+@@ -35,3 +35,21 @@ describe("create", () => {
+     `);
+   });
+ });
++
++describe("end-of-archive marker", () => {
++  // A tar archive must end with two 512-byte all-zero blocks.
++  const hasMarker = (tar: Uint8Array) =>
++    tar.length >= 1024 && tar.length % 512 === 0 && tar.subarray(-1024).every((b) => b === 0);
++
++  it("always emits the marker, including on 10240-byte record boundaries", () => {
++    // Sweep 20 consecutive block counts so the packed size hits every
++    // 512-aligned residue mod 10240 — including the exact-multiple case (which
++    // regressed to no marker) and the 512-short case (only a single block).
++    for (let blocks = 1; blocks <= 20; blocks++) {
++      const tar = createTar([{ name: "a.bin", data: new Uint8Array(blocks * 512).fill(0x41) }]);
++      expect(hasMarker(tar), `size ${tar.length}`).toBe(true);
++      // ...and the archive still reads back (the marker didn't corrupt it).
++      expect(parseTar(tar)[0]!.name).toBe("a.bin");
++    }
++  });
++});
+-- 
+2.50.1 (Apple Git-155)
+
