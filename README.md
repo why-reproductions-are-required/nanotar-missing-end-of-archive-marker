@@ -28,7 +28,7 @@ the terminator).
 
 ```sh
 npm install
-node repro.mjs        # deterministic, no network — proves the bug in nanotar itself
+node repro.mjs        # deterministic, no network: proves the bug in nanotar itself
 node repro-pnpm.mjs   # end-to-end: a real `pnpm add` fails on the bytes `tar` accepts
 ```
 
